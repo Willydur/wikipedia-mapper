@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Wikipedia Mapper - Visualisation Interactive</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            color: #fff;
+            overflow: hidden;
+        }
+        
+        #container {
+            display: flex;
+            height: 100vh;
+        }
+        
+        #sidebar {
+            width: 300px;
+            background: rgba(0, 0, 0, 0.3);
+            padding: 20px;
+            overflow-y: auto;
+            border-right: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        #graph-container {
+            flex: 1;
+            position: relative;
+        }
+        
+        h1 {
+            font-size: 1.5em;
+            margin-bottom: 10px;
+            color: #e94560;
+        }
+        
+        h2 {
+            font-size: 1em;
+            margin: 20px 0 10px;
+            color: #0f3460;
+            background: #e94560;
+            padding: 5px 10px;
+            border-radius: 4px;
+        }
+        
+        .stat {
+            display: flex;
+            justify-content: space-between;
+            padding: 8px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .stat-label {
+            color: #888;
+        }
+        
+        .stat-value {
+            color: #e94560;
+            font-weight: bold;
+        }
+        
+        #search {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0;
+            border: none;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+            font-size: 14px;
+        }
+        
+        #search::placeholder {
+            color: #666;
+        }
+        
+        #top-pages {
+            list-style: none;
+        }
+        
+        #top-pages li {
+            padding: 8px;
+            margin: 4px 0;
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 4px;
+            cursor: pointer;
+            transition: background 0.2s;
+            font-size: 0.85em;
+        }
+        
+        #top-pages li:hover {
+            background: rgba(233, 69, 96, 0.3);
+        }
+        
+        .node {
+            cursor: pointer;
+        }
+        
+        .node:hover circle {
+            stroke: #e94560;
+            stroke-width: 3px;
+        }
+        
+        .link {
+            stroke: rgba(255, 255, 255, 0.15);
+            stroke-opacity: 0.6;
+        }
+        
+        .link:hover {
+            stroke: #e94560;
+            stroke-opacity: 1;
+        }
+        
+        #tooltip {
+            position: absolute;
+            background: rgba(0, 0, 0, 0.9);
+            border: 1px solid #e94560;
+            padding: 10px 15px;
+            border-radius: 4px;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.2s;
+            max-width: 300px;
+            z-index: 1000;
+        }
+        
+        #tooltip h3 {
+            color: #e94560;
+            margin-bottom: 5px;
+            font-size: 1em;
+        }
+        
+        #tooltip p {
+            color: #ccc;
+            font-size: 0.85em;
+            margin: 3px 0;
+        }
+        
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            display: flex;
+            gap: 10px;
+        }
+        
+        .btn {
+            padding: 8px 16px;
+            background: #e94560;
+            border: none;
+            border-radius: 4px;
+            color: #fff;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.2s;
+        }
+        
+        .btn:hover {
+            background: #ff6b6b;
+        }
+        
+        #file-input {
+            display: none;
+        }
+        
+        #drop-zone {
+            border: 2px dashed rgba(233, 69, 96, 0.5);
+            border-radius: 8px;
+            padding: 40px;
+            text-align: center;
+            margin: 20px 0;
+            transition: all 0.2s;
+        }
+        
+        #drop-zone.dragover {
+            border-color: #e94560;
+            background: rgba(233, 69, 96, 0.1);
+        }
+        
+        #legend {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 8px;
+            font-size: 0.85em;
+        }
+        
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin: 5px 0;
+        }
+        
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            margin-right: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="sidebar">
+            <h1>Wikipedia Mapper</h1>
+            <p style="color: #888; font-size: 0.9em; margin-bottom: 15px;">
+                Visualisation interactive des liens entre pages Wikipedia
+            </p>
+            
+            <div id="drop-zone">
+                <p>Glissez un fichier JSON ici</p>
+                <p style="color: #666; font-size: 0.8em; margin-top: 10px;">
+                    ou cliquez pour sélectionner
+                </p>
+                <input type="file" id="file-input" accept=".json">
+            </div>
+            
+            <input type="text" id="search" placeholder="Rechercher une page...">
+            
+            <h2>Statistiques</h2>
+            <div id="stats">
+                <div class="stat">
+                    <span class="stat-label">Pages</span>
+                    <span class="stat-value" id="stat-nodes">-</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Liens</span>
+                    <span class="stat-value" id="stat-edges">-</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Liens moyens</span>
+                    <span class="stat-value" id="stat-avg">-</span>
+                </div>
+            </div>
+            
+            <h2>Top Pages (par connexions)</h2>
+            <ul id="top-pages"></ul>
+        </div>
+        
+        <div id="graph-container">
+            <svg id="graph"></svg>
+            <div id="tooltip"></div>
+            
+            <div id="controls">
+                <button class="btn" onclick="resetZoom()">Reset Vue</button>
+                <button class="btn" onclick="toggleLabels()">Labels</button>
+            </div>
+            
+            <div id="legend">
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #4ecdc4;"></div>
+                    <span>Peu de liens</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color" style="background: #ff6b6b;"></div>
+                    <span>Beaucoup de liens</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let simulation;
+        let svg, g;
+        let nodes = [], links = [];
+        let showLabels = true;
+        let zoom;
+        
+        // Initialisation
+        function init() {
+            const container = document.getElementById('graph-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            
+            svg = d3.select('#graph')
+                .attr('width', width)
+                .attr('height', height);
+            
+            // Zoom et pan
+            zoom = d3.zoom()
+                .scaleExtent([0.1, 10])
+                .on('zoom', (event) => {
+                    g.attr('transform', event.transform);
+                });
+            
+            svg.call(zoom);
+            
+            g = svg.append('g');
+            
+            // Event listeners pour le drop zone
+            const dropZone = document.getElementById('drop-zone');
+            const fileInput = document.getElementById('file-input');
+            
+            dropZone.addEventListener('click', () => fileInput.click());
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.classList.add('dragover');
+            });
+            dropZone.addEventListener('dragleave', () => {
+                dropZone.classList.remove('dragover');
+            });
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('dragover');
+                const file = e.dataTransfer.files[0];
+                if (file) loadFile(file);
+            });
+            
+            fileInput.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                if (file) loadFile(file);
+            });
+            
+            // Recherche
+            document.getElementById('search').addEventListener('input', (e) => {
+                const query = e.target.value.toLowerCase();
+                highlightNodes(query);
+            });
+            
+            // Resize
+            window.addEventListener('resize', () => {
+                const w = container.clientWidth;
+                const h = container.clientHeight;
+                svg.attr('width', w).attr('height', h);
+                if (simulation) {
+                    simulation.force('center', d3.forceCenter(w / 2, h / 2));
+                    simulation.alpha(0.3).restart();
+                }
+            });
+        }
+        
+        function loadFile(file) {
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    loadGraph(data);
+                } catch (err) {
+                    alert('Erreur lors du chargement du fichier: ' + err.message);
+                }
+            };
+            reader.readAsText(file);
+        }
+        
+        function loadGraph(data) {
+            nodes = data.nodes || [];
+            links = data.links || [];
+            
+            // Calculer les degrés
+            const degreeMap = {};
+            nodes.forEach(n => { degreeMap[n.id] = { in: 0, out: 0 }; });
+            links.forEach(l => {
+                if (degreeMap[l.source]) degreeMap[l.source].out++;
+                if (degreeMap[l.target]) degreeMap[l.target].in++;
+            });
+            
+            nodes.forEach(n => {
+                n.degree = (degreeMap[n.id]?.in || 0) + (degreeMap[n.id]?.out || 0);
+                n.inDegree = degreeMap[n.id]?.in || 0;
+                n.outDegree = degreeMap[n.id]?.out || 0;
+            });
+            
+            updateStats();
+            updateTopPages();
+            renderGraph();
+        }
+        
+        function updateStats() {
+            document.getElementById('stat-nodes').textContent = nodes.length;
+            document.getElementById('stat-edges').textContent = links.length;
+            const avg = nodes.length > 0 ? (links.length / nodes.length).toFixed(2) : 0;
+            document.getElementById('stat-avg').textContent = avg;
+        }
+        
+        function updateTopPages() {
+            const sorted = [...nodes].sort((a, b) => b.degree - a.degree).slice(0, 15);
+            const list = document.getElementById('top-pages');
+            list.innerHTML = sorted.map(n => 
+                `<li onclick="focusNode('${n.id.replace(/'/g, "\\'")}')">
+                    ${n.id.substring(0, 30)}${n.id.length > 30 ? '...' : ''} 
+                    <span style="color: #e94560;">(${n.degree})</span>
+                </li>`
+            ).join('');
+        }
+        
+        function renderGraph() {
+            const container = document.getElementById('graph-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            
+            g.selectAll('*').remove();
+            
+            // Échelle de couleur
+            const maxDegree = d3.max(nodes, d => d.degree) || 1;
+            const colorScale = d3.scaleSequential(d3.interpolatePlasma)
+                .domain([0, maxDegree]);
+            
+            // Échelle de taille
+            const sizeScale = d3.scaleSqrt()
+                .domain([0, maxDegree])
+                .range([4, 25]);
+            
+            // Force simulation
+            simulation = d3.forceSimulation(nodes)
+                .force('link', d3.forceLink(links)
+                    .id(d => d.id)
+                    .distance(80))
+                .force('charge', d3.forceManyBody()
+                    .strength(-200))
+                .force('center', d3.forceCenter(width / 2, height / 2))
+                .force('collision', d3.forceCollide()
+                    .radius(d => sizeScale(d.degree) + 5));
+            
+            // Liens
+            const link = g.append('g')
+                .selectAll('line')
+                .data(links)
+                .join('line')
+                .attr('class', 'link')
+                .attr('stroke-width', 1);
+            
+            // Noeuds
+            const node = g.append('g')
+                .selectAll('g')
+                .data(nodes)
+                .join('g')
+                .attr('class', 'node')
+                .call(d3.drag()
+                    .on('start', dragstarted)
+                    .on('drag', dragged)
+                    .on('end', dragended));
+            
+            node.append('circle')
+                .attr('r', d => sizeScale(d.degree))
+                .attr('fill', d => colorScale(d.degree))
+                .attr('stroke', '#fff')
+                .attr('stroke-width', 1.5);
+            
+            // Labels
+            node.append('text')
+                .attr('class', 'label')
+                .attr('dx', d => sizeScale(d.degree) + 5)
+                .attr('dy', 4)
+                .attr('fill', '#fff')
+                .attr('font-size', '10px')
+                .text(d => d.id.length > 20 ? d.id.substring(0, 20) + '...' : d.id)
+                .style('display', showLabels ? 'block' : 'none');
+            
+            // Tooltip
+            const tooltip = d3.select('#tooltip');
+            
+            node.on('mouseover', (event, d) => {
+                tooltip.style('opacity', 1)
+                    .html(`
+                        <h3>${d.id}</h3>
+                        <p>Liens entrants: ${d.inDegree}</p>
+                        <p>Liens sortants: ${d.outDegree}</p>
+                        <p>Total: ${d.degree}</p>
+                    `)
+                    .style('left', (event.pageX + 15) + 'px')
+                    .style('top', (event.pageY - 15) + 'px');
+                
+                // Highlight connected
+                link.attr('stroke', l => 
+                    (l.source.id === d.id || l.target.id === d.id) 
+                        ? '#e94560' : 'rgba(255,255,255,0.15)')
+                    .attr('stroke-width', l =>
+                        (l.source.id === d.id || l.target.id === d.id) ? 2 : 1);
+            })
+            .on('mouseout', () => {
+                tooltip.style('opacity', 0);
+                link.attr('stroke', 'rgba(255,255,255,0.15)')
+                    .attr('stroke-width', 1);
+            })
+            .on('click', (event, d) => {
+                if (d.url) {
+                    window.open(d.url, '_blank');
+                }
+            });
+            
+            // Update positions
+            simulation.on('tick', () => {
+                link
+                    .attr('x1', d => d.source.x)
+                    .attr('y1', d => d.source.y)
+                    .attr('x2', d => d.target.x)
+                    .attr('y2', d => d.target.y);
+                
+                node.attr('transform', d => `translate(${d.x},${d.y})`);
+            });
+        }
+        
+        function dragstarted(event) {
+            if (!event.active) simulation.alphaTarget(0.3).restart();
+            event.subject.fx = event.subject.x;
+            event.subject.fy = event.subject.y;
+        }
+        
+        function dragged(event) {
+            event.subject.fx = event.x;
+            event.subject.fy = event.y;
+        }
+        
+        function dragended(event) {
+            if (!event.active) simulation.alphaTarget(0);
+            event.subject.fx = null;
+            event.subject.fy = null;
+        }
+        
+        function resetZoom() {
+            svg.transition()
+                .duration(750)
+                .call(zoom.transform, d3.zoomIdentity);
+        }
+        
+        function toggleLabels() {
+            showLabels = !showLabels;
+            g.selectAll('.label')
+                .style('display', showLabels ? 'block' : 'none');
+        }
+        
+        function highlightNodes(query) {
+            if (!query) {
+                g.selectAll('.node circle')
+                    .attr('opacity', 1);
+                return;
+            }
+            
+            g.selectAll('.node circle')
+                .attr('opacity', d => 
+                    d.id.toLowerCase().includes(query) ? 1 : 0.2);
+        }
+        
+        function focusNode(nodeId) {
+            const node = nodes.find(n => n.id === nodeId);
+            if (!node) return;
+            
+            const container = document.getElementById('graph-container');
+            const width = container.clientWidth;
+            const height = container.clientHeight;
+            
+            svg.transition()
+                .duration(750)
+                .call(zoom.transform, d3.zoomIdentity
+                    .translate(width / 2, height / 2)
+                    .scale(2)
+                    .translate(-node.x, -node.y));
+        }
+        
+        // Démarrage
+        init();
+    </script>
+</body>
+</html>
